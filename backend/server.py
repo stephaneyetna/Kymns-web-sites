@@ -1,89 +1,175 @@
-from fastapi import FastAPI, APIRouter
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
+from typing import List, Optional
 
+import psycopg2
+from psycopg2.extras import RealDictCursor
+from fastapi import FastAPI, APIRouter, HTTPException
+from dotenv import load_dotenv
+from pydantic import BaseModel, EmailStr, Field, AliasChoices
+from starlette.middleware.cors import CORSMiddleware
 
+from mailer import send_contact_email
+
+# --- Load env ---
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+# --- Logging ---
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger("kymnscorp-api")
 
-# Create the main app without a prefix
+# --- App ---
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
-
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
-
-# Include the router in the main app
-app.include_router(api_router)
+# --- CORS ---
+cors_origins = os.environ.get("CORS_ORIGINS", "*")
+allow_origins = ["*"] if cors_origins.strip() == "*" else [o.strip() for o in cors_origins.split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=allow_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+# --- Postgres config ---
+DB_HOST = os.environ.get("DB_HOST", "localhost")
+DB_PORT = int(os.environ.get("DB_PORT", "5432"))
+DB_NAME = os.environ.get("DB_NAME", "kymnscorp")
+DB_USER = os.environ.get("DB_USER", "kymns")
+DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
 
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
+
+def get_conn():
+    return psycopg2.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASSWORD,
+    )
+
+
+def init_db():
+    ddl = """
+    CREATE TABLE IF NOT EXISTS contacts (
+        id SERIAL PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        company TEXT,
+        message TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    """
+    conn = None
+    try:
+        conn = get_conn()
+        with conn.cursor() as cur:
+            cur.execute(ddl)
+        conn.commit()
+        logger.info("DB initialized (contacts table ready).")
+    finally:
+        if conn:
+            conn.close()
+
+
+@app.on_event("startup")
+def on_startup():
+    init_db()
+
+
+# --- Models ---
+class ContactIn(BaseModel):
+    full_name: str = Field(
+        ...,
+        validation_alias=AliasChoices("full_name", "name"),
+        description="Nom complet",
+    )
+    email: EmailStr
+    message: str
+    company: Optional[str] = None
+
+
+class ContactOut(BaseModel):
+    ok: bool = True
+    id: int
+
+
+# --- Routes ---
+@api_router.get("/")
+async def root():
+    return {"message": "Hello World"}
+
+
+@api_router.post("/contact", response_model=ContactOut)
+async def create_contact(payload: ContactIn):
+    conn = None
+    new_id = None
+    try:
+        conn = get_conn()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO contacts (full_name, email, company, message)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id;
+                """,
+                (payload.full_name, str(payload.email), payload.company, payload.message),
+            )
+            new_id = cur.fetchone()[0]
+        conn.commit()
+
+        # Email (best effort): si SMTP plante, la DB reste OK
+        try:
+            await send_contact_email(
+                full_name=payload.full_name,
+                email=str(payload.email),
+                company=payload.company,
+                message=payload.message,
+                contact_id=new_id,
+            )
+        except Exception as mail_err:
+            logger.exception("Email sending failed (contact saved anyway): %s", mail_err)
+
+        return ContactOut(ok=True, id=new_id)
+
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        logger.exception("DB error while inserting contact")
+        raise HTTPException(status_code=500, detail=f"DB error: {e}")
+    finally:
+        if conn:
+            conn.close()
+
+
+@api_router.get("/contacts", response_model=List[dict])
+async def list_contacts(limit: int = 50):
+    conn = None
+    try:
+        conn = get_conn()
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, full_name, email, company, message, created_at
+                FROM contacts
+                ORDER BY created_at DESC
+                LIMIT %s;
+                """,
+                (limit,),
+            )
+            rows = cur.fetchall()
+        return rows
+    except Exception as e:
+        logger.exception("DB error while listing contacts")
+        raise HTTPException(status_code=500, detail=f"DB error: {e}")
+    finally:
+        if conn:
+            conn.close()
+
+
+app.include_router(api_router)

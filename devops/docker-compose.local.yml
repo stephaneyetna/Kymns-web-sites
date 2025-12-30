@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    container_name: kymns_pg_local
+    environment:
+      POSTGRES_DB: kymnscorp
+      POSTGRES_USER: kymns
+      POSTGRES_PASSWORD: Y.stephane1107
+    ports:
+      - "55432:5432"
+    volumes:
+      - kymns_pg_local_data:/var/lib/postgresql/data
+volumes:
+  kymns_pg_local_data:

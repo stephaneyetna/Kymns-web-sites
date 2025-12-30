@@ -1,169 +1,154 @@
 import React, { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Send, Mail } from 'lucide-react';
-import { mockContactSubmit } from '../mock';
+import { submitContact } from '../services/contact';
 
 const Contact = () => {
-  const { t } = useTranslation();
   const [formData, setFormData] = useState({
-    name: '',
+    full_name: '',
     email: '',
     company: '',
     message: ''
   });
-  const [status, setStatus] = useState({ type: '', message: '' });
-  const [loading, setLoading] = useState(false);
 
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState(null); // 'success' | 'error' | null
+  const [submitMessage, setSubmitMessage] = useState('');
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({
+      ...prev,
+      [name]: value
+    }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    setStatus({ type: '', message: '' });
+    setIsSubmitting(true);
+    setSubmitStatus(null);
+    setSubmitMessage('');
 
     try {
-      // Using mock for now
-      const result = await mockContactSubmit(formData);
-      
-      if (result.success) {
-        setStatus({ type: 'success', message: t('contact.success') });
-        setFormData({ name: '', email: '', company: '', message: '' });
-      } else {
-        setStatus({ type: 'error', message: t('contact.error') });
-      }
+      await submitContact({
+        full_name: formData.full_name,
+        email: formData.email,
+        message: formData.message,
+        company: formData.company || undefined,
+      });
+
+      setSubmitStatus('success');
+      setSubmitMessage('Message envoyé ✅');
+
+      setFormData({
+        full_name: '',
+        email: '',
+        company: '',
+        message: ''
+      });
     } catch (error) {
-      setStatus({ type: 'error', message: t('contact.error') });
+      setSubmitStatus('error');
+      setSubmitMessage(error?.message || 'Erreur lors de l’envoi. Réessaie.');
+      console.error('Contact submit error:', error);
     } finally {
-      setLoading(false);
-      setTimeout(() => setStatus({ type: '', message: '' }), 5000);
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <section id="contact" className="relative bg-black py-32">
-      <div className="max-w-4xl mx-auto px-6 lg:px-20">
-        {/* Section Header */}
-        <div className="text-center mb-16 space-y-4">
-          <div className="inline-flex items-center gap-2 px-4 py-2 bg-white/10 backdrop-blur-sm border border-white/25 mb-4">
-            <Mail size={20} className="text-brand-primary" />
-            <span className="text-sm text-white/85 font-medium">contact@kymnscorp.com</span>
+    <section id="contact" className="py-20 bg-black">
+      <div className="container mx-auto px-6">
+        <div className="max-w-4xl mx-auto">
+          <div className="text-center mb-16">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 border border-white/10 mb-6">
+              <Mail className="w-4 h-4 text-[#7fffd4]" />
+              <span className="text-sm text-white/85 font-medium">contact@kymnscorp.com</span>
+            </div>
+
+            <h2 className="text-4xl md:text-5xl font-bold text-white mb-6">
+              Let's Collaborate
+            </h2>
+
+            <p className="text-xl text-white/70 max-w-2xl mx-auto">
+              Ready to transform your business with AI and data science?
+            </p>
           </div>
-          
-          <h2 className="text-4xl lg:text-5xl font-semibold text-white">
-            {t('contact.title')}
-          </h2>
-          <p className="text-xl text-white/85 max-w-2xl mx-auto">
-            {t('contact.subtitle')}
-          </p>
+
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-8 md:p-12 backdrop-blur-sm">
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <input
+                    type="text"
+                    name="full_name"
+                    value={formData.full_name}
+                    onChange={handleInputChange}
+                    placeholder="Your full name"
+                    required
+                    className="w-full px-4 py-3 bg-black/50 border border-white/10 rounded-lg text-white placeholder-white/40 focus:outline-none focus:border-[#7fffd4] transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <input
+                    type="email"
+                    name="email"
+                    value={formData.email}
+                    onChange={handleInputChange}
+                    placeholder="Your professional email"
+                    required
+                    className="w-full px-4 py-3 bg-black/50 border border-white/10 rounded-lg text-white placeholder-white/40 focus:outline-none focus:border-[#7fffd4] transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <input
+                  type="text"
+                  name="company"
+                  value={formData.company}
+                  onChange={handleInputChange}
+                  placeholder="Your company name"
+                  className="w-full px-4 py-3 bg-black/50 border border-white/10 rounded-lg text-white placeholder-white/40 focus:outline-none focus:border-[#7fffd4] transition-colors"
+                />
+              </div>
+
+              <div>
+                <textarea
+                  name="message"
+                  value={formData.message}
+                  onChange={handleInputChange}
+                  placeholder="Tell us about your project..."
+                  rows={6}
+                  required
+                  className="w-full px-4 py-3 bg-black/50 border border-white/10 rounded-lg text-white placeholder-white/40 focus:outline-none focus:border-[#7fffd4] transition-colors resize-none"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="group w-full sm:w-auto px-8 py-4 bg-[#7fffd4] text-black font-semibold rounded-lg hover:bg-[#7fffd4]/90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  {isSubmitting ? 'Sending...' : 'Send Message'}
+                  <Send size={20} className="group-hover:translate-x-1 transition-transform" />
+                </button>
+
+                {submitStatus && (
+                  <div
+                    className={`text-sm font-medium px-4 py-2 rounded-lg border ${
+                      submitStatus === 'success'
+                        ? 'text-green-300 border-green-300/20 bg-green-300/10'
+                        : 'text-red-300 border-red-300/20 bg-red-300/10'
+                    }`}
+                  >
+                    {submitMessage}
+                  </div>
+                )}
+              </div>
+            </form>
+          </div>
         </div>
-
-        {/* Contact Form */}
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid md:grid-cols-2 gap-6">
-            <div>
-              <input
-                type="text"
-                name="name"
-                value={formData.name}
-                onChange={handleChange}
-                placeholder={t('contact.namePlaceholder')}
-                required
-                className="w-full px-6 py-4 bg-black border border-white/25 text-white placeholder-white/50 focus:border-brand-primary focus:outline-none transition-colors duration-300 text-lg"
-                style={{ borderRadius: '0px' }}
-              />
-            </div>
-            <div>
-              <input
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                placeholder={t('contact.emailPlaceholder')}
-                required
-                className="w-full px-6 py-4 bg-black border border-white/25 text-white placeholder-white/50 focus:border-brand-primary focus:outline-none transition-colors duration-300 text-lg"
-                style={{ borderRadius: '0px' }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <input
-              type="text"
-              name="company"
-              value={formData.company}
-              onChange={handleChange}
-              placeholder={t('contact.companyPlaceholder')}
-              className="w-full px-6 py-4 bg-black border border-white/25 text-white placeholder-white/50 focus:border-brand-primary focus:outline-none transition-colors duration-300 text-lg"
-              style={{ borderRadius: '0px' }}
-            />
-          </div>
-
-          <div>
-            <textarea
-              name="message"
-              value={formData.message}
-              onChange={handleChange}
-              placeholder={t('contact.messagePlaceholder')}
-              required
-              rows={6}
-              className="w-full px-6 py-4 bg-black border border-white/25 text-white placeholder-white/50 focus:border-brand-primary focus:outline-none transition-colors duration-300 text-lg resize-none"
-              style={{ borderRadius: '0px' }}
-            />
-          </div>
-
-          {status.message && (
-            <div 
-              className={`p-4 border text-center ${
-                status.type === 'success' 
-                  ? 'bg-brand-primary/10 border-brand-primary text-brand-primary' 
-                  : 'bg-red-500/10 border-red-500 text-red-400'
-              }`}
-              style={{ borderRadius: '0px' }}
-            >
-              {status.message}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full group"
-            style={{
-              background: '#00FFD1',
-              color: '#000000',
-              border: 'none',
-              borderRadius: '0px',
-              padding: '16px 32px',
-              fontSize: '18px',
-              fontWeight: '500',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              transition: 'all 0.4s ease-in-out',
-              minHeight: '60px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '12px',
-              opacity: loading ? 0.7 : 1
-            }}
-          >
-            {loading ? (
-              <>
-                <div className="animate-spin rounded-full h-5 w-5 border-2 border-black border-t-transparent" />
-                {t('contact.submit')}...
-              </>
-            ) : (
-              <>
-                {t('contact.submit')}
-                <Send size={20} className="group-hover:translate-x-1 transition-transform" />
-              </>
-            )}
-          </button>
-        </form>
       </div>
     </section>
   );
