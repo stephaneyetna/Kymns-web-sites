@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16
+    container_name: kymns_pg_prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kymnscorp
+      POSTGRES_USER: kymns
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - kymns_pg_prod_data:/var/lib/postgresql/data
+    networks:
+      - kymns_net
+
+  backend:
+    build: ../backend
+    container_name: kymns_api_prod
+    restart: unless-stopped
+    env_file:
+      - ../backend/.env
+    depends_on:
+      - db
+    ports:
+      - "127.0.0.1:8001:8001"
+    networks:
+      - kymns_net
+
+  frontend:
+    build: ../frontend
+    container_name: kymns_front_prod
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - kymns_net
+
+networks:
+  kymns_net:
+
+volumes:
+  kymns_pg_prod_data:

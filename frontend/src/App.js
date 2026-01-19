@@ -1,30 +1,32 @@
-import React from 'react';
-import './App.css';
-import { LanguageProvider } from './contexts/LanguageContext';
-import Header from './components/Header';
-import Hero from './components/Hero';
-import Poles from './components/Poles';
-import Services from './components/Services';
-import Why from './components/Why';
-import Products from './components/Products';
-import Contact from './components/Contact';
-import Footer from './components/Footer';
+import React, { Suspense, lazy } from "react";
+import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import "./App.css";
+import "./pageLoader.css";
+import { LanguageProvider } from "./contexts/LanguageContext";
+import Header from "./components/Header";
+import Footer from "./components/Footer";
+import PageLoader from "./components/PageLoader";
+
+const HomePage = lazy(() => import("./pages/HomePage"));
+const AutomationSuite = lazy(() => import("./pages/AutomationSuite"));
 
 function App() {
   return (
     <LanguageProvider>
-      <div className="App">
-        <Header />
-        <main>
-          <Hero />
-          <Poles />
-          <Services />
-          <Why />
-          <Products />
-          <Contact />
-        </main>
-        <Footer />
-      </div>
+      <Router>
+        <div className="App">
+          <Header />
+          <main>
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/automation-suite" element={<AutomationSuite />} />
+              </Routes>
+            </Suspense>
+          </main>
+          <Footer />
+        </div>
+      </Router>
     </LanguageProvider>
   );
 }

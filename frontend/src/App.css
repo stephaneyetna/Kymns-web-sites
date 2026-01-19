@@ -1,5 +1,5 @@
 /* Dark Theme Design System - KymnsCorp */
-
+@import "./pageLoader.css";
 :root {
   /* Backgrounds - Dark Theme Foundation */
   --bg-primary: #000000;
@@ -192,4 +192,47 @@ button:focus {
     padding: 12px 20px;
     min-height: 48px;
   }
+}
+
+/* ================================
+   Page Loader (Premium)
+================================ */
+.page-loader{
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(1200px 600px at 50% 30%, rgba(34,211,238,0.10), rgba(0,0,0,0.92));
+  backdrop-filter: blur(8px);
+}
+
+.page-loader__inner{
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  padding: 18px 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(148,163,184,0.22);
+  background: rgba(15,23,42,0.45);
+  box-shadow: 0 12px 40px rgba(0,0,0,0.55);
+}
+
+.page-loader__spinner{
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 3px solid rgba(148,163,184,0.25);
+  border-top-color: rgba(34,211,238,0.95);
+  animation: pageLoaderSpin 0.9s linear infinite;
+}
+
+.page-loader__text{
+  font-size: 14px;
+  color: rgba(226,232,240,0.85);
+  letter-spacing: 0.2px;
+}
+
+@keyframes pageLoaderSpin {
+  to { transform: rotate(360deg); }
 }
